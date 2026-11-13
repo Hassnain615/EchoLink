@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.client.json",
+  "include": [
+    "src/client/**/*.ts",
+    "src/client/**/*.tsx",
+    "src/shared/**/*.ts",
+    "src/client/types/react-shim.d.ts"
+  ],
+  "compilerOptions": {
+    "types": [],
+    "noImplicitAny": false
+  },
+  "exclude": []
+}

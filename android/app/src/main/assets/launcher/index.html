@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>EchoLink</title>
+<style>
+  :root { --void:#000; --panel:#060a14; --line:#16223a; --volt:#2f7bff; --glow:#46e0ff; --ink:#eaf2ff; --mute:#8794b3; --air:#ff3d5e; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--void); color: var(--ink); font: 16px/1.45 -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-tap-highlight-color: transparent; }
+  main { min-height: 100%; max-width: 440px; margin: 0 auto; padding: 48px 24px 32px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 14px; }
+  .mark { position: relative; width: 120px; height: 120px; margin: 12px 0 6px; }
+  .mark span { position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--volt); opacity: 0; animation: ping 2.4s cubic-bezier(.2,.6,.3,1) infinite; }
+  .mark span:nth-child(2) { animation-delay: .8s; } .mark span:nth-child(3) { animation-delay: 1.6s; }
+  .mark::after { content: ""; position: absolute; inset: 42px; border-radius: 50%; background: var(--glow); box-shadow: 0 0 30px var(--glow), 0 0 60px var(--volt); }
+  @keyframes ping { 0% { transform: scale(.35); opacity: .9; border-color: var(--glow); } 100% { transform: scale(1); opacity: 0; } }
+  h1 { margin: 0; font-size: 2.2rem; letter-spacing: -.035em; }
+  p { margin: 0; color: var(--mute); max-width: 32ch; }
+  .choices { width: 100%; display: flex; flex-direction: column; gap: 12px; margin-top: 18px; }
+  .choice { width: 100%; text-align: left; border-radius: 18px; padding: 18px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font: inherit; display: flex; flex-direction: column; gap: 4px; }
+  .choice strong { font-size: 1.1rem; }
+  .choice small { color: var(--mute); font-size: .88rem; }
+  .choice--host { background: var(--volt); border-color: transparent; box-shadow: 0 10px 34px -12px rgba(47,123,255,.95); }
+  .choice--host small { color: rgba(255,255,255,.82); }
+  .choice:active { transform: scale(.98); }
+  form { width: 100%; display: none; flex-direction: column; gap: 10px; text-align: left; }
+  form.open { display: flex; }
+  label { font-size: .85rem; color: var(--mute); display: flex; flex-direction: column; gap: 6px; }
+  input { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 13px 14px; color: var(--ink); font: inherit; }
+  input:focus { outline: none; border-color: var(--volt); box-shadow: 0 0 0 3px rgba(47,123,255,.25); }
+  .btn { border: 0; border-radius: 14px; padding: 13px; font: inherit; font-weight: 650; background: var(--volt); color: #fff; }
+  .tip { font-size: .82rem; }
+  .error { display: none; width: 100%; padding: 12px 14px; border-radius: 14px; border: 1px solid rgba(255,61,94,.5); background: rgba(255,61,94,.08); color: #ffc2cc; text-align: left; font-size: .9rem; }
+  .starting { display: none; align-items: center; gap: 10px; color: var(--mute); }
+  .spin { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--glow); animation: spin .9s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+</style>
+</head>
+<body>
+<main>
+  <div class="mark" aria-hidden="true"><span></span><span></span><span></span></div>
+  <h1>EchoLink</h1>
+  <p>Play music on every phone in the room, in sync.</p>
+
+  <div class="choices">
+    <button class="choice choice--host" id="host" type="button">
+      <strong>Host a room</strong>
+      <small>This phone plays your music to everyone on its Wi-Fi or hotspot.</small>
+    </button>
+    <button class="choice" id="joinToggle" type="button" aria-expanded="false" aria-controls="join">
+      <strong>Join a room</strong>
+      <small>Listen to a host on the same network.</small>
+    </button>
+  </div>
+
+  <form id="join">
+    <label>Host address
+      <input id="addr" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="192.168.43.1" />
+    </label>
+    <button class="btn" type="submit">Join room</button>
+    <p class="tip">Easier: scan the host’s QR code with your camera app and choose EchoLink.</p>
+  </form>
+
+  <div class="starting" id="starting" role="status"><span class="spin"></span><span>Starting your room…</span></div>
+  <div class="error" id="error" role="alert"></div>
+</main>
+<script>
+  var app = window.EchoLinkApp;
+  var errorBox = document.getElementById('error');
+  var starting = document.getElementById('starting');
+  var hostBtn = document.getElementById('host');
+
+  window.showError = function (msg) {
+    starting.style.display = 'none';
+    hostBtn.disabled = false;
+    errorBox.textContent = msg;
+    errorBox.style.display = 'block';
+  };
+
+  hostBtn.addEventListener('click', function () {
+    errorBox.style.display = 'none';
+    if (!app) return showError('Open this screen inside the EchoLink app.');
+    hostBtn.disabled = true;
+    starting.style.display = 'flex';
+    app.startHost();
+  });
+
+  var form = document.getElementById('join');
+  var toggle = document.getElementById('joinToggle');
+  toggle.addEventListener('click', function () {
+    var open = form.classList.toggle('open');
+    toggle.setAttribute('aria-expanded', String(open));
+    if (open) document.getElementById('addr').focus();
+  });
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    errorBox.style.display = 'none';
+    var v = document.getElementById('addr').value;
+    try { localStorage.setItem('lastHost', v); } catch (_) {}
+    if (app) app.join(v);
+  });
+  try { document.getElementById('addr').value = localStorage.getItem('lastHost') || ''; } catch (_) {}
+  if (app && app.hostRunning()) document.querySelector('#host strong').textContent = 'Open your room';
+</script>
+</body>
+</html>

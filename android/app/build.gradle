@@ -1,0 +1,80 @@
+plugins {
+    id 'com.android.application'
+}
+
+// CPU types to package: the ones tools/fetch-libnode.mjs found (override with -PechoAbis=arm64-v8a).
+def abiFile = file('libnode/abis.txt')
+def abis = (project.findProperty('echoAbis') ?: (abiFile.exists() ? abiFile.text.trim() : 'arm64-v8a,armeabi-v7a,x86_64')).toString().split(',')
+
+android {
+    namespace 'app.echolink'
+    compileSdk 35
+    ndkVersion '27.2.12479018'
+
+    defaultConfig {
+        applicationId 'app.echolink'
+        minSdk 24
+        targetSdk 35
+        versionCode Integer.parseInt((project.findProperty('echoVersionCode') ?: '1').toString())
+        versionName '1.0.0'
+        ndk { abiFilters(*abis) }
+        externalNativeBuild {
+            cmake { arguments '-DANDROID_STL=c++_shared' }
+        }
+    }
+
+    signingConfigs {
+        release {
+            // Optional: set these as environment variables (or CI secrets) to sign a release APK.
+            def ks = System.getenv('ECHOLINK_KEYSTORE')
+            if (ks) {
+                storeFile file(ks)
+                storePassword System.getenv('ECHOLINK_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('ECHOLINK_KEY_ALIAS')
+                keyPassword System.getenv('ECHOLINK_KEY_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (System.getenv('ECHOLINK_KEYSTORE')) signingConfig signingConfigs.release
+        }
+    }
+
+    externalNativeBuild {
+        cmake { path 'CMakeLists.txt' }
+    }
+
+    sourceSets {
+        main { jniLibs.srcDirs = ['libnode/bin'] }
+    }
+
+    packaging {
+        // libnode is large; keep it uncompressed and page-aligned so it maps straight from the APK.
+        jniLibs { useLegacyPackaging = false }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    // Engine files must not be compressed oddly; .mjs is fine either way.
+    androidResources { noCompress += ['mjs'] }
+}
+
+// Copy the built engine + web app (npm run build) into the APK assets.
+def engineDist = file('../../dist')
+tasks.register('syncEngine', Sync) {
+    from(engineDist) { include 'echolink.mjs', 'public/**' }
+    into 'src/main/assets/nodejs-project'
+    doFirst {
+        if (!new File(engineDist, 'echolink.mjs').exists())
+            throw new GradleException('Run "npm run build" in the project root before building the APK.')
+        if (!file('libnode/include/node/node.h').exists())
+            throw new GradleException('libnode is missing. Run: node tools/fetch-libnode.mjs (see android/README.md).')
+    }
+}
+preBuild.dependsOn 'syncEngine'

@@ -1,0 +1,39 @@
+{
+  "name": "echolink",
+  "version": "1.0.0",
+  "description": "Turn phones on the same Wi-Fi or hotspot into one synchronized speaker system, with live announcements.",
+  "type": "module",
+  "private": true,
+  "bin": {
+    "echolink": "dist/echolink.mjs"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node dist/echolink.mjs",
+    "dev": "node build.mjs --watch",
+    "typecheck": "tsc -p tsconfig.server.json && tsc -p tsconfig.client.json",
+    "test": "node --import tsx --test tests/*.test.ts",
+    "test:e2e": "node tests/e2e/run.mjs",
+    "license:keygen": "node tools/keygen.mjs",
+    "license:issue": "node tools/issue-license.mjs",
+    "android:libnode": "node tools/fetch-libnode.mjs",
+    "android:apk": "npm run build && cd android && ./gradlew assembleDebug"
+  },
+  "engines": {
+    "node": ">=18.17"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "esbuild": "^0.24.0",
+    "playwright": "^1.49.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "sharp": "^0.33.5",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0",
+    "ws": "^8.18.0"
+  }
+}

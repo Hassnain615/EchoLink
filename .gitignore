@@ -1,0 +1,11 @@
+node_modules/
+keys/*.pem
+tests/e2e/shots/
+*.log
+android/app/libnode/
+android/app/src/main/assets/nodejs-project/
+android/.gradle/
+android/app/build/
+android/app/.cxx/
+android/build/
+android/local.properties

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { WebSocketServer, type RawData, type WebSocket } from 'ws';
 import { Library, LibraryError } from './library.js';
 import { Room, type Clock, type Conn, type PersistedRoom } from './room.js';
-import { verifyLicense } from './license.js';
+import { LICENSE_PUBLIC_KEY_PEM, verifyLicense } from './license.js';
 import { isLoopback, lanAddresses } from './net.js';
 import { PROTOCOL_VERSION } from '../shared/protocol.js';
 
@@ -18,6 +18,8 @@ export interface AppOptions {
   /** File with one LAN IPv4 per line, rewritten by the Android app (libuv can't list interfaces there). */
   ipFile?: string;
   licenseKey?: string;
+  /** Override the license verification key (used by tests; not exposed on the command line). */
+  licensePublicKeyPem?: string;
   adEndpoint?: string;
   log?: (msg: string) => void;
 }
@@ -75,6 +77,7 @@ async function readBody(req: IncomingMessage, limit = 64 * 1024): Promise<string
 
 export async function startApp(o: AppOptions): Promise<RunningApp> {
   const log = o.log ?? (() => undefined);
+  const licensePem = o.licensePublicKeyPem ?? LICENSE_PUBLIC_KEY_PEM;
   await fs.mkdir(o.dataDir, { recursive: true });
   const library = new Library(o.dataDir);
   await library.init();
@@ -106,7 +109,7 @@ export async function startApp(o: AppOptions): Promise<RunningApp> {
     clock: realClock,
     library,
     hostToken,
-    tierFor: (key) => (key && verifyLicense(key).ok ? 'premium' : 'free'),
+    tierFor: (key) => (key && verifyLicense(key, Date.now(), licensePem).ok ? 'premium' : 'free'),
     persisted,
     joinUrls: () => joinUrls,
     log,
@@ -172,7 +175,7 @@ export async function startApp(o: AppOptions): Promise<RunningApp> {
         const { key } = JSON.parse((await readBody(req)) || '{}') as { key?: string };
         if (typeof key !== 'string') return json(res, 400, { error: 'Missing key' });
         if (key.trim() === '') return json(res, 200, { tier: room.setLicense('') });
-        const result = verifyLicense(key);
+        const result = verifyLicense(key, Date.now(), licensePem);
         if (!result.ok) {
           const why = { malformed: 'That doesn’t look like an EchoLink license key.', 'bad-signature': 'This license key is not valid.', expired: 'This license key has expired.' }[result.reason];
           return json(res, 400, { error: why });
@@ -279,7 +282,7 @@ export async function startApp(o: AppOptions): Promise<RunningApp> {
     async close() {
       clearInterval(heartbeat);
       clearInterval(urlTimer);
-      room.dispose();
+      room.dispose(); // first: disconnects below must not restart playback timers
       for (const ws of sockets) ws.terminate();
       wss.close();
       const closed = new Promise<void>((r) => server.close(() => r()));

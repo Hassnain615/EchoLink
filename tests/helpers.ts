@@ -16,6 +16,9 @@ export class FakeClock implements Clock {
   clearTimeout(h: unknown) {
     this.timers = this.timers.filter((x) => x.id !== h);
   }
+  pendingCount() {
+    return this.timers.length;
+  }
   advance(ms: number) {
     const end = this.t + ms;
     for (;;) {

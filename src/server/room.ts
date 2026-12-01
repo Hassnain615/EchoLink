@@ -99,6 +99,9 @@ export class Room {
   private devicesDirty = false;
   private devicesTimer: unknown = null;
   private pruneTimer: unknown = null;
+  private helloTimers = new Map<string, unknown>();
+  /** Set by dispose(): after shutdown no timer may be armed again. */
+  private disposed = false;
   private readonly o: RoomOptions;
 
   constructor(o: RoomOptions) {
@@ -190,18 +193,28 @@ export class Room {
 
   // ------------------------------------------------------------ connection
   attach(conn: Conn): void {
+    if (this.disposed) return conn.close(1001, 'shutting down');
     this.pending.add(conn.id);
     // A socket that never says hello is dropped.
-    this.o.clock.setTimeout(() => {
+    const h = this.o.clock.setTimeout(() => {
+      this.helloTimers.delete(conn.id);
       if (this.pending.has(conn.id)) {
         this.pending.delete(conn.id);
         conn.close(4000, 'hello timeout');
       }
     }, 10000);
+    this.helloTimers.set(conn.id, h);
+  }
+
+  private clearHelloTimer(connId: string): void {
+    const h = this.helloTimers.get(connId);
+    if (h !== undefined) this.o.clock.clearTimeout(h);
+    this.helloTimers.delete(connId);
   }
 
   detach(connId: string): void {
     this.pending.delete(connId);
+    this.clearHelloTimer(connId);
     const s = this.sessions.get(connId);
     if (!s) return;
     this.sessions.delete(connId);
@@ -271,6 +284,7 @@ export class Room {
 
   private onHello(connId: string, msg: Extract<ClientMessage, { t: 'hello' }>): void {
     if (!this.pending.has(connId)) return;
+    this.clearHelloTimer(connId);
     const session = this.findPendingConn(connId);
     if (!session) return;
     this.pending.delete(connId);
@@ -415,6 +429,7 @@ export class Room {
   }
 
   private startTrack(positionMs: number): void {
+    if (this.disposed) return;
     const trackId = this.queue[this.queueIndex] ?? null;
     if (!trackId) return this.stop();
     this.clearTimers();
@@ -434,12 +449,14 @@ export class Room {
   }
 
   private checkPrepared(): void {
+    if (this.disposed) return;
     if (this.playback.status !== 'preparing') return;
     const live = [...this.sessions.values()].map((s) => this.devices.get(s.deviceId)).filter((d): d is DeviceInfo => !!d && !d.muted);
     if (live.every((d) => d.ready)) this.go();
   }
 
   private go(): void {
+    if (this.disposed) return;
     if (this.prepareTimer) this.o.clock.clearTimeout(this.prepareTimer);
     this.prepareTimer = null;
     const now = this.o.clock.now();
@@ -452,6 +469,7 @@ export class Room {
   }
 
   private armEndTimer(): void {
+    if (this.disposed) return;
     if (this.endTimer) this.o.clock.clearTimeout(this.endTimer);
     this.endTimer = null;
     const t = this.playback.trackId ? this.o.library.get(this.playback.trackId) : undefined;
@@ -700,6 +718,7 @@ export class Room {
   }
 
   private markDevicesDirty(immediate = false): void {
+    if (this.disposed) return;
     this.devicesDirty = true;
     if (immediate) return this.flushDevices();
     if (this.devicesTimer) return;
@@ -716,6 +735,7 @@ export class Room {
   }
 
   private schedulePrune(): void {
+    if (this.disposed) return;
     this.pruneTimer = this.o.clock.setTimeout(() => {
       const now = this.o.clock.now();
       let changed = false;
@@ -737,7 +757,10 @@ export class Room {
   }
 
   dispose(): void {
+    this.disposed = true;
     this.clearTimers();
+    for (const h of this.helloTimers.values()) this.o.clock.clearTimeout(h);
+    this.helloTimers.clear();
     if (this.devicesTimer) this.o.clock.clearTimeout(this.devicesTimer);
     if (this.pruneTimer) this.o.clock.clearTimeout(this.pruneTimer);
   }

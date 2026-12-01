@@ -12,7 +12,7 @@
     "start": "node dist/echolink.mjs",
     "dev": "node build.mjs --watch",
     "typecheck": "tsc -p tsconfig.server.json && tsc -p tsconfig.client.json",
-    "test": "node --import tsx --test tests/*.test.ts",
+    "test": "node --import tsx --test --test-timeout=60000 --test-force-exit tests/*.test.ts",
     "test:e2e": "node tests/e2e/run.mjs",
     "license:keygen": "node tools/keygen.mjs",
     "license:issue": "node tools/issue-license.mjs",

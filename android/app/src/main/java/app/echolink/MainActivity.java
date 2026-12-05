@@ -90,7 +90,9 @@ public class MainActivity extends Activity {
     private boolean handleIntent(Intent intent) {
         if (intent == null) return false;
         if (ACTION_OPEN_HOST.equals(intent.getAction())) {
-            web.loadUrl(HOST_URL);
+            // From the notification (engine already running) or a launcher shortcut: starting is idempotent.
+            web.loadUrl(LAUNCHER);
+            startHost();
             return true;
         }
         Uri data = intent.getData();

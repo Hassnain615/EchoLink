@@ -64,17 +64,43 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug -PechoVersionCode=${{ github.run_number }} --stacktrace
 
-      - name: Name the APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk "EchoLink-1.0.${{ github.run_number }}.apk"
+      - name: Name the APKs
+        run: |
+          D=android/app/build/outputs/apk/debug
+          ls -la "$D"
+          mkdir -p out
+          cp "$D/app-arm64-v8a-debug.apk"   out/EchoLink-arm64.apk      # most phones (64-bit, 2017+)
+          cp "$D/app-armeabi-v7a-debug.apk" out/EchoLink-armv7.apk      # older 32-bit phones
+          cp "$D/app-universal-debug.apk"   out/EchoLink-universal.apk  # works on any device, largest
+          ls -la out
 
+      # Separate artifacts so you can download just the one you need.
       - uses: actions/upload-artifact@v5
         with:
-          name: EchoLink-APK
-          path: EchoLink-*.apk
+          name: EchoLink-arm64 (most phones)
+          path: out/EchoLink-arm64.apk
           if-no-files-found: error
+      - uses: actions/upload-artifact@v5
+        with:
+          name: EchoLink-armv7 (older phones)
+          path: out/EchoLink-armv7.apk
+      - uses: actions/upload-artifact@v5
+        with:
+          name: EchoLink-universal (any device)
+          path: out/EchoLink-universal.apk
 
-      - name: Attach to release (tags only)
+      # Push a tag like v1.0.1 to publish a Release with permanent, direct download links:
+      # https://github.com/<you>/EchoLink/releases/latest/download/EchoLink-arm64.apk
+      - name: Publish release (tags only)
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: EchoLink-*.apk
+          make_latest: true
+          files: out/*.apk
+          body: |
+            ## Download
+            - **EchoLink-arm64.apk**: almost every phone from 2017 onwards. Start with this one.
+            - **EchoLink-armv7.apk**: older or budget 32-bit phones, if the one above won't install.
+            - **EchoLink-universal.apk**: works on any device, but it's the largest file.
+
+            Open the downloaded file on your phone and allow "Install unknown apps" when asked. If Play Protect warns about an unknown developer, tap **Install anyway**.

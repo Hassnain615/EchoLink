@@ -24,6 +24,15 @@ android {
     }
 
     signingConfigs {
+        // Fixed key so every build can install over the previous one. (Without this, each CI
+        // machine signs with a random key and Android refuses updates: "App not installed".)
+        // Fine for testing builds; use the release config below for the Play Store.
+        debug {
+            storeFile file('echolink-debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
         release {
             // Optional: set these as environment variables (or CI secrets) to sign a release APK.
             def ks = System.getenv('ECHOLINK_KEYSTORE')
@@ -45,6 +54,16 @@ android {
 
     externalNativeBuild {
         cmake { path 'CMakeLists.txt' }
+    }
+
+    // One small APK per phone CPU type, plus a universal APK that runs everywhere.
+    splits {
+        abi {
+            enable true
+            reset()
+            include(*abis)
+            universalApk true
+        }
     }
 
     sourceSets {

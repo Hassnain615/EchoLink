@@ -1,0 +1,61 @@
+name: Install & run on Android emulator
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  emulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Build engine + web app
+        timeout-minutes: 8
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+      - name: Download Node.js runtime for Android
+        timeout-minutes: 5
+        run: node tools/fetch-libnode.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v5
+      - name: Build APK (x86_64 for the emulator)
+        timeout-minutes: 20
+        working-directory: android
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1" > /dev/null
+          chmod +x gradlew
+          ./gradlew assembleDebug --stacktrace
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install, launch and check the room starts
+        timeout-minutes: 25
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash .github/scripts/device-check.sh
+      - name: Upload device logs
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: device-logs
+          path: |
+            device-*.txt
+            device-*.png

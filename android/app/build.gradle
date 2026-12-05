@@ -72,8 +72,9 @@ android {
 
     packaging {
         jniLibs {
-            // libnode is large; keep it uncompressed and page-aligned so it maps straight from the APK.
-            useLegacyPackaging = false
+            // Compress native libraries inside the APK: the download is ~3x smaller (libnode is big).
+            // Android extracts them once at install time.
+            useLegacyPackaging = true
             // libnode.so can arrive both from jniLibs and as CMake's imported library.
             pickFirsts += ['**/libnode.so', '**/libc++_shared.so']
         }

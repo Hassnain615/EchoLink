@@ -89,12 +89,15 @@ jobs:
           name: EchoLink-universal (any device)
           path: out/EchoLink-universal.apk
 
-      # Push a tag like v1.0.1 to publish a Release with permanent, direct download links:
-      # https://github.com/<you>/EchoLink/releases/latest/download/EchoLink-arm64.apk
-      - name: Publish release (tags only)
-        if: startsWith(github.ref, 'refs/tags/')
+      # Every push to main (or a v* tag) publishes a Release with permanent, direct download links:
+      #   https://github.com/<you>/EchoLink/releases/latest/download/EchoLink-arm64.apk
+      - name: Publish release
+        if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v1.0.{0}', github.run_number) }}
+          name: EchoLink ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('1.0.{0}', github.run_number) }}
+          target_commitish: ${{ github.sha }}
           make_latest: true
           files: out/*.apk
           body: |

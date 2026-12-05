@@ -1,4 +1,4 @@
-node_modules/
+node_modules
 keys/*.pem
 tests/e2e/shots/
 *.log

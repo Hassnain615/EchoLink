@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { generateKeyPairSync } from 'node:crypto';
 import { decodeMicFrame, encodeMicFrame, positionAt } from '../src/shared/protocol.ts';
 import { encodeQr, qrToSvg } from '../src/shared/qr.ts';
 import { issueLicense, verifyLicense } from '../src/server/license.ts';
@@ -33,14 +33,17 @@ test('QR sizes follow the version table', () => {
 });
 
 test('licenses verify offline and reject tampering/expiry', () => {
-  const pem = readFileSync(new URL('../keys/license-private.pem', import.meta.url), 'utf8');
+  const kp = generateKeyPairSync('ed25519');
+  const pem = kp.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+  const pub = kp.publicKey.export({ type: 'spki', format: 'pem' }).toString();
   const key = issueLicense(pem, { id: 'L1', plan: 'premium', holder: 'Test', issuedAt: 1, expiresAt: 0 });
-  const ok = verifyLicense(key);
+  const ok = verifyLicense(key, Date.now(), pub);
   assert.equal(ok.ok, true);
   const parts = key.split('.');
   const forged = Buffer.from(JSON.stringify({ id: 'L1', plan: 'premium', holder: 'Hacker', issuedAt: 1, expiresAt: 0 })).toString('base64url');
-  assert.deepEqual(verifyLicense(`${parts[0]}.${forged}.${parts[2]}`), { ok: false, reason: 'bad-signature' });
+  assert.deepEqual(verifyLicense(`${parts[0]}.${forged}.${parts[2]}`, Date.now(), pub), { ok: false, reason: 'bad-signature' });
+  assert.deepEqual(verifyLicense(key), { ok: false, reason: 'bad-signature' }, 'a key from another signer is rejected');
   assert.deepEqual(verifyLicense('nope'), { ok: false, reason: 'malformed' });
   const exp = issueLicense(pem, { id: 'L2', plan: 'premium', holder: 'T', issuedAt: 1, expiresAt: 10 });
-  assert.deepEqual(verifyLicense(exp, 20), { ok: false, reason: 'expired' });
+  assert.deepEqual(verifyLicense(exp, 20, pub), { ok: false, reason: 'expired' });
 });

@@ -24,6 +24,15 @@ android {
     }
 
     signingConfigs {
+        // Fixed key so every build can install over the previous one. (Without this, each CI
+        // machine signs with a random key and Android refuses updates: "App not installed".)
+        // Fine for testing builds; use the release config below for the Play Store.
+        debug {
+            storeFile file('echolink-debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
         release {
             // Optional: set these as environment variables (or CI secrets) to sign a release APK.
             def ks = System.getenv('ECHOLINK_KEYSTORE')
@@ -47,22 +56,33 @@ android {
         cmake { path 'CMakeLists.txt' }
     }
 
+    // One small APK per phone CPU type, plus a universal APK that runs everywhere.
+    splits {
+        abi {
+            enable true
+            reset()
+            include(*abis)
+            universalApk true
+        }
+    }
+
     sourceSets {
         main { jniLibs.srcDirs = ['libnode/bin'] }
     }
 
     packaging {
-        // libnode is large; keep it uncompressed and page-aligned so it maps straight from the APK.
-        jniLibs { useLegacyPackaging = false }
+        jniLibs {
+            // libnode is large; keep it uncompressed and page-aligned so it maps straight from the APK.
+            useLegacyPackaging = false
+            // libnode.so can arrive both from jniLibs and as CMake's imported library.
+            pickFirsts += ['**/libnode.so', '**/libc++_shared.so']
+        }
     }
 
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
-
-    // Engine files must not be compressed oddly; .mjs is fine either way.
-    androidResources { noCompress += ['mjs'] }
 }
 
 // Copy the built engine + web app (npm run build) into the APK assets.

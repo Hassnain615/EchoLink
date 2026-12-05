@@ -1,6 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { generateKeyPairSync } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import WebSocket from 'ws';
@@ -11,6 +12,10 @@ import { PROTOCOL_VERSION, encodeMicFrame, type ServerMessage } from '../src/sha
 let app: RunningApp;
 let base: string;
 let dir: string;
+// Throwaway signing key: tests never need the real (secret) keys/license-private.pem.
+const testKeys = generateKeyPairSync('ed25519');
+const TEST_PRIVATE_PEM = testKeys.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+const TEST_PUBLIC_PEM = testKeys.publicKey.export({ type: 'spki', format: 'pem' }).toString();
 
 function wav(seconds: number, rate = 22050): Buffer {
   const n = Math.round(seconds * rate);
@@ -55,7 +60,7 @@ class Client {
 
 before(async () => {
   dir = mkdtempSync(path.join(tmpdir(), 'echolink-'));
-  app = await startApp({ port: 0, host: '127.0.0.1', dataDir: dir, publicDir: path.resolve('dist/public'), ipOverride: '192.168.50.10' });
+  app = await startApp({ port: 0, host: '127.0.0.1', dataDir: dir, publicDir: path.resolve('dist/public'), ipOverride: '192.168.50.10', licensePublicKeyPem: TEST_PUBLIC_PEM });
   base = `http://127.0.0.1:${app.port}`;
 });
 after(async () => {
@@ -161,8 +166,7 @@ test('multi-client session: sync start, controls, mic relay, reconnect, auto-adv
 });
 
 test('license activation over HTTP switches tier', async () => {
-  const pem = readFileSync('keys/license-private.pem', 'utf8');
-  const key = issueLicense(pem, { id: 'T', plan: 'premium', holder: 'Integration', issuedAt: Date.now(), expiresAt: 0 });
+  const key = issueLicense(TEST_PRIVATE_PEM, { id: 'T', plan: 'premium', holder: 'Integration', issuedAt: Date.now(), expiresAt: 0 });
   const denied = await fetch(base + '/api/license', { method: 'POST', body: JSON.stringify({ key }) });
   assert.equal(denied.status, 401);
   const bad = await fetch(base + '/api/license', { method: 'POST', headers: { 'x-host-token': app.hostToken }, body: JSON.stringify({ key: 'ELK1.xx.yy' }) });
@@ -179,7 +183,7 @@ test('state persists across restarts', async () => {
   app.room.command({ k: 'settings', settings: { name: 'Rooftop' } });
   const q = app.room.getQueue();
   await app.close();
-  app = await startApp({ port: 0, host: '127.0.0.1', dataDir: dir, publicDir: path.resolve('dist/public'), ipOverride: '192.168.50.10' });
+  app = await startApp({ port: 0, host: '127.0.0.1', dataDir: dir, publicDir: path.resolve('dist/public'), ipOverride: '192.168.50.10', licensePublicKeyPem: TEST_PUBLIC_PEM });
   base = `http://127.0.0.1:${app.port}`;
   assert.equal(app.room.getSettings().name, 'Rooftop');
   assert.deepEqual(app.room.getQueue(), q);

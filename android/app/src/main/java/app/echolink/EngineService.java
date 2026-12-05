@@ -13,6 +13,7 @@ import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
 import android.os.Process;
+import android.text.TextUtils;
 import android.util.Log;
 
 import java.io.File;
@@ -136,7 +137,7 @@ public class EngineService extends Service {
         ipThread = new Thread(() -> {
             String last = null;
             while (!Thread.currentThread().isInterrupted()) {
-                String now = String.join("\n", LanAddresses.list());
+                String now = TextUtils.join("\n", LanAddresses.list());
                 if (!now.equals(last) && LanAddresses.write(ipFile, now)) last = now;
                 try {
                     Thread.sleep(3000);

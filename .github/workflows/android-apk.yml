@@ -10,57 +10,97 @@ on:
 permissions:
   contents: write # only used to attach the APK to tagged releases
 
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   apk:
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Pinned so the Ubuntu 26 switch of "ubuntu-latest" can't break the build unexpectedly.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
-          node-version: 20
+          node-version: 22
 
-      - name: Install, build and test the engine + web app
-        run: |
-          npm install --no-audit --no-fund
-          npm run build
-          npm test
+      - name: Install dependencies
+        timeout-minutes: 8
+        run: npm install --no-audit --no-fund
+
+      - name: Build engine + web app
+        timeout-minutes: 3
+        run: npm run build
+
+      - name: Test
+        timeout-minutes: 5
+        run: npm test
 
       - name: Download Node.js runtime for Android (nodejs-mobile)
+        timeout-minutes: 5
         run: node tools/fetch-libnode.mjs
         env:
           GITHUB_TOKEN: ${{ github.token }}
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
 
       - name: Install Android SDK packages
+        timeout-minutes: 8
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1" > /dev/null
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
 
       - name: Build APK
+        timeout-minutes: 20
         working-directory: android
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug -PechoVersionCode=${{ github.run_number }} --stacktrace
 
-      - name: Name the APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk "EchoLink-1.0.${{ github.run_number }}.apk"
+      - name: Name the APKs
+        run: |
+          D=android/app/build/outputs/apk/debug
+          ls -la "$D"
+          mkdir -p out
+          cp "$D/app-arm64-v8a-debug.apk"   out/EchoLink-arm64.apk      # most phones (64-bit, 2017+)
+          cp "$D/app-armeabi-v7a-debug.apk" out/EchoLink-armv7.apk      # older 32-bit phones
+          cp "$D/app-universal-debug.apk"   out/EchoLink-universal.apk  # works on any device, largest
+          ls -la out
 
-      - uses: actions/upload-artifact@v4
+      # Separate artifacts so you can download just the one you need.
+      - uses: actions/upload-artifact@v5
         with:
-          name: EchoLink-APK
-          path: EchoLink-*.apk
+          name: EchoLink-arm64 (most phones)
+          path: out/EchoLink-arm64.apk
           if-no-files-found: error
+      - uses: actions/upload-artifact@v5
+        with:
+          name: EchoLink-armv7 (older phones)
+          path: out/EchoLink-armv7.apk
+      - uses: actions/upload-artifact@v5
+        with:
+          name: EchoLink-universal (any device)
+          path: out/EchoLink-universal.apk
 
-      - name: Attach to release (tags only)
+      # Push a tag like v1.0.1 to publish a Release with permanent, direct download links:
+      # https://github.com/<you>/EchoLink/releases/latest/download/EchoLink-arm64.apk
+      - name: Publish release (tags only)
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: EchoLink-*.apk
+          make_latest: true
+          files: out/*.apk
+          body: |
+            ## Download
+            - **EchoLink-arm64.apk**: almost every phone from 2017 onwards. Start with this one.
+            - **EchoLink-armv7.apk**: older or budget 32-bit phones, if the one above won't install.
+            - **EchoLink-universal.apk**: works on any device, but it's the largest file.
+
+            Open the downloaded file on your phone and allow "Install unknown apps" when asked. If Play Protect warns about an unknown developer, tap **Install anyway**.

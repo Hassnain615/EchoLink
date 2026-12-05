@@ -3966,6 +3966,9 @@ var Room = class {
   devicesDirty = false;
   devicesTimer = null;
   pruneTimer = null;
+  helloTimers = /* @__PURE__ */ new Map();
+  /** Set by dispose(): after shutdown no timer may be armed again. */
+  disposed = false;
   o;
   constructor(o) {
     this.o = o;
@@ -4061,16 +4064,25 @@ var Room = class {
   }
   // ------------------------------------------------------------ connection
   attach(conn) {
+    if (this.disposed) return conn.close(1001, "shutting down");
     this.pending.add(conn.id);
-    this.o.clock.setTimeout(() => {
+    const h = this.o.clock.setTimeout(() => {
+      this.helloTimers.delete(conn.id);
       if (this.pending.has(conn.id)) {
         this.pending.delete(conn.id);
         conn.close(4e3, "hello timeout");
       }
     }, 1e4);
+    this.helloTimers.set(conn.id, h);
+  }
+  clearHelloTimer(connId) {
+    const h = this.helloTimers.get(connId);
+    if (h !== void 0) this.o.clock.clearTimeout(h);
+    this.helloTimers.delete(connId);
   }
   detach(connId) {
     this.pending.delete(connId);
+    this.clearHelloTimer(connId);
     const s = this.sessions.get(connId);
     if (!s) return;
     this.sessions.delete(connId);
@@ -4134,6 +4146,7 @@ var Room = class {
   }
   onHello(connId, msg) {
     if (!this.pending.has(connId)) return;
+    this.clearHelloTimer(connId);
     const session = this.findPendingConn(connId);
     if (!session) return;
     this.pending.delete(connId);
@@ -4297,6 +4310,7 @@ var Room = class {
     this.startTrack(0);
   }
   startTrack(positionMs) {
+    if (this.disposed) return;
     const trackId = this.queue[this.queueIndex] ?? null;
     if (!trackId) return this.stop();
     this.clearTimers();
@@ -4319,11 +4333,13 @@ var Room = class {
     this.checkPrepared();
   }
   checkPrepared() {
+    if (this.disposed) return;
     if (this.playback.status !== "preparing") return;
     const live = [...this.sessions.values()].map((s) => this.devices.get(s.deviceId)).filter((d) => !!d && !d.muted);
     if (live.every((d) => d.ready)) this.go();
   }
   go() {
+    if (this.disposed) return;
     if (this.prepareTimer) this.o.clock.clearTimeout(this.prepareTimer);
     this.prepareTimer = null;
     const now = this.o.clock.now();
@@ -4337,6 +4353,7 @@ var Room = class {
     this.broadcastPlayback();
   }
   armEndTimer() {
+    if (this.disposed) return;
     if (this.endTimer) this.o.clock.clearTimeout(this.endTimer);
     this.endTimer = null;
     const t = this.playback.trackId ? this.o.library.get(this.playback.trackId) : void 0;
@@ -4562,6 +4579,7 @@ var Room = class {
     this.broadcast({ t: "library", library: this.o.library.list(), queue: this.getQueue(), queueIndex: this.queueIndex });
   }
   markDevicesDirty(immediate = false) {
+    if (this.disposed) return;
     this.devicesDirty = true;
     if (immediate) return this.flushDevices();
     if (this.devicesTimer) return;
@@ -4576,6 +4594,7 @@ var Room = class {
     this.broadcast({ t: "devices", devices: this.getDevices() });
   }
   schedulePrune() {
+    if (this.disposed) return;
     this.pruneTimer = this.o.clock.setTimeout(() => {
       const now = this.o.clock.now();
       let changed = false;
@@ -4595,7 +4614,10 @@ var Room = class {
     this.prepareTimer = null;
   }
   dispose() {
+    this.disposed = true;
     this.clearTimers();
+    for (const h of this.helloTimers.values()) this.o.clock.clearTimeout(h);
+    this.helloTimers.clear();
     if (this.devicesTimer) this.o.clock.clearTimeout(this.devicesTimer);
     if (this.pruneTimer) this.o.clock.clearTimeout(this.pruneTimer);
   }
@@ -4751,6 +4773,7 @@ async function readBody(req, limit = 64 * 1024) {
 }
 async function startApp(o) {
   const log = o.log ?? (() => void 0);
+  const licensePem = o.licensePublicKeyPem ?? LICENSE_PUBLIC_KEY_PEM;
   await fs2.mkdir(o.dataDir, { recursive: true });
   const library = new Library(o.dataDir);
   await library.init();
@@ -4777,7 +4800,7 @@ async function startApp(o) {
     clock: realClock,
     library,
     hostToken,
-    tierFor: (key) => key && verifyLicense(key).ok ? "premium" : "free",
+    tierFor: (key) => key && verifyLicense(key, Date.now(), licensePem).ok ? "premium" : "free",
     persisted,
     joinUrls: () => joinUrls,
     log,
@@ -4850,7 +4873,7 @@ async function startApp(o) {
         const { key } = JSON.parse(await readBody(req) || "{}");
         if (typeof key !== "string") return json(res, 400, { error: "Missing key" });
         if (key.trim() === "") return json(res, 200, { tier: room.setLicense("") });
-        const result = verifyLicense(key);
+        const result = verifyLicense(key, Date.now(), licensePem);
         if (!result.ok) {
           const why = { malformed: "That doesn\u2019t look like an EchoLink license key.", "bad-signature": "This license key is not valid.", expired: "This license key has expired." }[result.reason];
           return json(res, 400, { error: why });

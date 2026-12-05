@@ -260,3 +260,19 @@ test('malformed input is handled without throwing', () => {
   room.handleBinary(c.id, new Uint8Array([1, 2]));
   assert.equal(c.last('error')?.code, 'not-host');
 });
+
+test('after dispose, disconnects never restart playback timers (shutdown hang regression)', () => {
+  const { room, clock, join, send, ready } = setup({ tracks: 2 });
+  const host = join('host', { hostToken: TOKEN });
+  const g = join('g');
+  send(host, { t: 'cmd', cmd: { k: 'play' } });
+  ready(host); // still waiting for g -> room is "preparing"
+  assert.equal(room.getPlayback().status, 'preparing');
+  room.dispose();
+  room.unregister(host.id);
+  room.unregister(g.id); // empty room used to count as "everyone ready" and start the next track forever
+  assert.equal(room.getPlayback().status, 'preparing');
+  assert.equal(clock.pendingCount(), 0, 'no timers may survive dispose');
+  clock.advance(60_000);
+  assert.equal(clock.pendingCount(), 0);
+});
